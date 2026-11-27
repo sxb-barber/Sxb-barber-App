@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.sxb_barber.twa",
+        "sha256_cert_fingerprints": ["A4:88:28:72:51:C5:C8:10:6A:62:25:2B:6D:E4:F5:13:F2:24:7B:FC:75:AB:92:4C:DE:5A:BD:DB:91:53:D3:6A"]
+      }
+    }]
