@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SXB BARBER</title>
+<style>
+:root{--bg:#000;--card:#141414;--line:#2a2a2a;--tx:#fff;--mut:#9a9a9a;--ac:#c9ccd1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(64px + env(safe-area-inset-bottom))}
+#app{max-width:640px;margin:auto;padding:16px}
+h1{letter-spacing:.2em;font-size:22px;margin:8px 0 2px}h2{font-size:18px;margin:20px 0 8px}
+.mut{color:var(--mut);font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+input,select{width:100%;padding:12px;margin:6px 0;background:#0b0b0b;color:var(--tx);border:1px solid var(--line);border-radius:10px;font-size:16px}
+button,a.btn{display:inline-block;background:var(--tx);color:#000;border:0;border-radius:10px;padding:11px 16px;font-weight:600;font-size:15px;text-decoration:none;cursor:pointer}
+button.sec,a.sec{background:transparent;color:var(--tx);border:1px solid var(--ac)}
+button.sm{padding:7px 10px;font-size:13px}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+nav{position:fixed;bottom:0;left:0;right:0;display:none;background:#0a0a0a;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:16px 4px;font-size:13px}nav button.on{color:#fff;box-shadow:inset 0 2px #fff}
+.bar{height:10px;background:#222;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+#toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#fff;color:#000;padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90%}
+.st{font-size:12px;padding:3px 8px;border:1px solid var(--ac);border-radius:20px;color:var(--ac)}
+</style>
+</head>
+<body>
+<div id="toast"></div><div id="app"></div><nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+if (typeof supabase === 'undefined') {
+  document.body.innerHTML = '<p style="padding:24px;font-size:18px">No se pudo cargar la librería de Supabase. Abre la app desde un navegador con internet (no desde la vista previa del chat).</p>';
+  throw new Error('supabase no cargó');
+}
+window.addEventListener('error', e => { const t=document.getElementById('toast'); if(t){t.textContent='Error en la app: '+e.message;t.style.display='block'} });
+const sb = supabase.createClient('https://twckleffdgvykrlfdopi.supabase.co','sb_publishable_36gPY0hw-35LQ_ZjHKth9w_RbRMu1Yd');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cop = n => '$' + Number(n).toLocaleString('es-CO') + ' COP';
+const fmt = d => new Date(d).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'medium',timeStyle:'short'});
+const hoyBog = () => new Date().toLocaleDateString('en-CA',{timeZone:'America/Bogota'});
+const S = {u:null,p:null,v:'inicio',srv:[],neg:null,sel:null,reg:false,fecha:''};
+const ESTADO = {pendiente:'Pendiente',confirmada:'Confirmada',completada:'Completada',cancelada:'Cancelada',ausente:'Ausente'};
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';t.onclick=()=>t.style.display='none';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',9000)}
+const val = id => ($('#'+id)?.value || '').trim();
+
+async function init(){
+  const {data:{session}} = await sb.auth.getSession();
+  S.u = session?.user || null;
+  const {data:n} = await sb.from('negocio').select('*').single(); S.neg = n;
+  await cargarPerfil(); render();
+  sb.auth.onAuthStateChange(async (_e,s)=>{S.u=s?.user||null;await cargarPerfil();render()});
+}
+async function cargarPerfil(){
+  if(!S.u){S.p=null;return}
+  const {data} = await sb.from('perfiles').select('*').eq('id',S.u.id).single(); S.p = data;
+  const {data:sv} = await sb.from('servicios').select('*').eq('activo',true).order('precio_cop'); S.srv = sv || [];
+}
+function render(){
+  if(!S.u) return authView();
+  const tabs=[['inicio','Inicio'],['reservar','Reservar'],['citas','Mis citas'],['premios','Premios']];
+  if(S.p?.rol==='admin') tabs.push(['admin','Admin']);
+  $('#nav').style.display='flex';
+  $('#nav').innerHTML = tabs.map(([k,t])=>`<button data-go="${k}" class="${S.v===k?'on':''}">${t}</button>`).join('');
+  ({inicio:inicioView,reservar:reservarView,citas:citasView,premios:premiosView,admin:adminView})[S.v]();
+}
+function authView(){
+  $('#nav').style.display='none';
+  $('#app').innerHTML = `<h1>SXB BARBER</h1><p class="mut">Tu estilo, tu identidad</p>
+  <div class="card"><h2>${S.reg?'Crear cuenta':'Iniciar sesión'}</h2>
+  ${S.reg?'<input id="nom" placeholder="Nombre completo"><input id="tel" type="tel" placeholder="Teléfono (solo números)">':''}
+  <input id="em" type="email" placeholder="Correo"><input id="pw" type="password" placeholder="Contraseña (mínimo 6)">
+  ${S.reg?'<label class="mut"><input id="promo" type="checkbox" style="width:auto"> Acepto recibir promociones (opcional)</label><br><br>':''}
+  <button data-act="${S.reg?'registro':'login'}">${S.reg?'Registrarme':'Entrar'}</button>
+  <button class="sec" data-act="toggleReg">${S.reg?'Ya tengo cuenta':'Crear cuenta'}</button></div>`;
+}
+function inicioView(){
+  const n=S.neg||{};
+  $('#app').innerHTML = `<h1>SXB BARBER</h1><p class="mut">Hola, ${esc(S.p?.nombre||'')}</p>
+  <h2>Servicios</h2>${S.srv.map(s=>`<div class="card row"><div><b>${esc(s.nombre)}</b><div class="mut">${s.duracion_min} min</div></div>
+  <div style="text-align:right">${cop(s.precio_cop)}<br><button class="sm" data-act="pick" data-id="${s.id}">Reservar</button></div></div>`).join('')}
+  <h2>Ubicación y contacto</h2><div class="card"><p>${esc(n.direccion)}<br><span class="mut">Horario: 10:00 a. m. a 8:00 p. m.</span></p>
+  <a class="btn" href="${esc(n.maps_url)}" target="_blank">Abrir en Maps</a>
+  <a class="btn sec" href="https://wa.me/${esc(n.whatsapp)}" target="_blank">WhatsApp</a>
+  ${n.instagram?`<p class="mut">Instagram: ${esc(n.instagram)}</p>`:''}</div>
+  <button class="sec" data-act="logout">Cerrar sesión</button>`;
+}
+function reservarView(){
+  S.sel = S.sel || S.srv[0]?.id;
+  $('#app').innerHTML = `<h2>Reservar cita</h2><div class="card">
+  <select id="srv">${S.srv.map(s=>`<option value="${s.id}" ${s.id==S.sel?'selected':''}>${esc(s.nombre)} · ${cop(s.precio_cop)}</option>`).join('')}</select>
+  <input id="fecha" type="date" min="${hoyBog()}" value="${S.fecha}">
+  <button data-act="slots">Ver horarios disponibles</button></div><div id="slots"></div>`;
+  if(S.fecha) cargarSlots();
+}
+async function cargarSlots(){
+  S.sel = +val('srv'); S.fecha = val('fecha'); if(!S.fecha) return toast('Elige una fecha');
+  const sv = S.srv.find(s=>s.id===S.sel);
+  const dow = new Date(S.fecha+'T12:00:00-05:00').getUTCDay();
+  const box = $('#slots'); box.innerHTML='<p class="mut">Buscando horarios...</p>';
+  const {data:h,error:e1} = await sb.from('horarios').select('*').eq('dia_semana',dow).single();
+  if(e1) return box.innerHTML='<p class="mut">No se pudieron cargar los horarios: '+esc(e1.message)+'</p>';
+  if(!h || !h.activo || !h.abre) return box.innerHTML='<p class="mut">No atendemos ese día.</p>';
+  const {data:oc,error:e2} = await sb.rpc('horas_ocupadas',{dia:S.fecha});
+  if(e2) return box.innerHTML='<p class="mut">No se pudo consultar la agenda: '+esc(e2.message)+'</p>';
+  const dur = sv.duracion_min*60000, fin = new Date(`${S.fecha}T${h.cierra}-05:00`).getTime();
+  let t = new Date(`${S.fecha}T${h.abre}-05:00`).getTime(), out = [];
+  for(; t+dur<=fin; t+=dur){
+    const a=t,b=t+dur;
+    if(a<=Date.now()) continue;
+    out.push([a,b,(oc||[]).some(o=>new Date(o.inicio).getTime()<b && new Date(o.fin).getTime()>a)]);
+  }
+  const hh = ms => new Date(ms).toLocaleTimeString('es-CO',{timeZone:'America/Bogota',hour:'numeric',minute:'2-digit'});
+  box.innerHTML = out.length ? `<h2>Horarios (cada ${sv.duracion_min} min)</h2><div class="slots">${out.map(([a,b,x])=> x
+    ? `<button class="sec" disabled style="opacity:.35;text-decoration:line-through">${hh(a)}</button>`
+    : `<button class="sec" data-act="book" data-a="${new Date(a).toISOString()}" data-b="${new Date(b).toISOString()}">${hh(a)}</button>`).join('')}</div><p class="mut">Los horarios tachados ya están reservados.</p>` : '<p class="mut">Ya no quedan horarios para ese día.</p>';
+}
+async function reservar(a,b){
+  const {error} = await sb.from('citas').insert({cliente_id:S.u.id,servicio_id:S.sel,inicio:a,fin:b,estado:'pendiente'});
+  if(error) return toast(error.code==='23P01'?'Ese horario acaba de ser ocupado. Elige otro.':'No se pudo reservar: '+error.message);
+  toast('Cita reservada para '+fmt(a)); S.v='citas'; render();
+}
+async function citasView(){
+  const {data} = await sb.from('citas').select('*,servicios(nombre,precio_cop)').eq('cliente_id',S.u.id).order('inicio',{ascending:false});
+  $('#app').innerHTML = '<h2>Mis citas</h2>' + ((data||[]).map(c=>`<div class="card row"><div><b>${esc(c.servicios?.nombre)}</b><div class="mut">${fmt(c.inicio)}</div></div>
+  <div style="text-align:right"><span class="st">${ESTADO[c.estado]}</span>${['pendiente','confirmada'].includes(c.estado)?`<br><button class="sm sec" data-act="cancel" data-id="${c.id}">Cancelar</button>`:''}</div></div>`).join('') || '<p class="mut">Aún no tienes citas.</p>');
+}
+async function premiosView(){
+  const [{count},{data:r},{data:cf}] = await Promise.all([
+    sb.from('citas').select('id',{count:'exact',head:true}).eq('cliente_id',S.u.id).eq('estado','completada'),
+    sb.from('recompensas').select('*').eq('cliente_id',S.u.id).order('creado_en',{ascending:false}),
+    sb.from('config_fidelizacion').select('*').single()]);
+  const g=cf.cada_n_gratis, k=(count||0)%g;
+  $('#app').innerHTML = `<h2>Mis recompensas</h2><div class="card"><div class="row"><b>${count||0} cortes</b><span class="mut">${k}/${g} para tu corte gratis</span></div><br>
+  <div class="bar"><i style="width:${k/g*100}%"></i></div><p class="mut">Descuento en el corte ${cf.cada_n_descuento} y corte gratis en el ${g}.</p></div>
+  ${(r||[]).map(x=>`<div class="card row"><span>${x.tipo==='gratis'?'Corte gratis':'Descuento'} (corte ${x.corte_numero})</span><span class="st">${x.usada?'Usada':'Disponible'}</span></div>`).join('')}`;
+}
+async function adminView(){
+  const ini = new Date(hoyBog()+'T00:00:00-05:00').toISOString(), mes = new Date(hoyBog().slice(0,8)+'01T00:00:00-05:00').toISOString();
+  const [{data:cs},{data:mc},{count:nc},{data:sv}] = await Promise.all([
+    sb.from('citas').select('*,servicios(nombre,precio_cop),perfiles(nombre,telefono)').gte('inicio',ini).order('inicio'),
+    sb.from('citas').select('inicio,precio_cobrado').eq('estado','completada').gte('inicio',mes),
+    sb.from('perfiles').select('id',{count:'exact',head:true}).eq('rol','cliente'),
+    sb.from('servicios').select('*').eq('activo',true).order('precio_cop')]);
+  const hoy = hoyBog(), ing = (mc||[]).reduce((s,c)=>s+(c.precio_cobrado||0),0),
+    ingHoy = (mc||[]).filter(c=>new Date(c.inicio).toLocaleDateString('en-CA',{timeZone:'America/Bogota'})===hoy).reduce((s,c)=>s+(c.precio_cobrado||0),0),
+    citasHoy = (cs||[]).filter(c=>new Date(c.inicio).toLocaleDateString('en-CA',{timeZone:'America/Bogota'})===hoy && c.estado!=='cancelada').length;
+  $('#app').innerHTML = `<h2>Panel</h2><div class="card row"><div>Citas hoy<br><b>${citasHoy}</b></div><div>Ingresos hoy<br><b>${cop(ingHoy)}</b></div><div>Mes<br><b>${cop(ing)}</b></div><div>Clientes<br><b>${nc||0}</b></div></div>
+  <h2>Citas de hoy en adelante</h2>${(cs||[]).map(c=>`<div class="card"><div class="row"><div><b>${esc(c.perfiles?.nombre||c.cliente_manual)}</b><div class="mut">${esc(c.servicios?.nombre)} · ${fmt(c.inicio)}${c.perfiles?.telefono?' · '+esc(c.perfiles.telefono):''}</div></div><span class="st">${ESTADO[c.estado]}</span></div>
+  ${['pendiente','confirmada'].includes(c.estado)?`<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+  ${c.estado==='pendiente'?`<button class="sm" data-act="estado" data-id="${c.id}" data-e="confirmada">Confirmar</button>`:''}
+  <button class="sm" data-act="estado" data-id="${c.id}" data-e="completada" data-p="${c.servicios?.precio_cop}">Completada</button>
+  <button class="sm sec" data-act="estado" data-id="${c.id}" data-e="ausente">Ausente</button>
+  <button class="sm sec" data-act="estado" data-id="${c.id}" data-e="cancelada">Cancelar</button></div>`:''}</div>`).join('')||'<p class="mut">Sin citas.</p>'}
+  <h2>Servicios y precios</h2>${(sv||[]).map(s=>`<div class="card row"><span>${esc(s.nombre)}</span><span><input id="p${s.id}" type="number" value="${s.precio_cop}" style="width:110px">
+  <button class="sm" data-act="precio" data-id="${s.id}">Guardar</button> <button class="sm sec" data-act="delsrv" data-id="${s.id}">Quitar</button></span></div>`).join('')}
+  <div class="card"><b>Nuevo servicio</b><input id="ns" placeholder="Nombre"><input id="np" type="number" placeholder="Precio COP"><button data-act="addsrv">Agregar</button></div>`;
+}
+async function ok(p,msg){const {error}=await p; if(error) return toast('Error: '+error.message); toast(msg); await cargarPerfil(); render()}
+
+document.addEventListener('click', async e=>{
+  const b=e.target.closest('[data-go],[data-act]'); if(!b) return;
+  if(b.dataset.go){S.v=b.dataset.go;return render()}
+  const a=b.dataset.act, id=b.dataset.id;
+  if(a==='toggleReg'){S.reg=!S.reg;return authView()}
+  if(a==='login'){const {error}=await sb.auth.signInWithPassword({email:val('em'),password:val('pw')});if(error)toast(/not confirmed/i.test(error.message)?'Tu correo aún no está confirmado. Revisa tu bandeja o pide al administrador que lo active.':/invalid login/i.test(error.message)?'Correo o contraseña incorrectos':'No se pudo entrar: '+error.message)}
+  if(a==='registro'){
+    const tel = val('tel').replace(/[^0-9+]/g,'');
+    if(val('nom').length<2) return toast('Escribe tu nombre completo');
+    if(tel.length<7||tel.length>15) return toast('El teléfono debe tener entre 7 y 15 números');
+    if(!/^\S+@\S+\.\S+$/.test(val('em'))) return toast('Escribe un correo válido');
+    if(val('pw').length<6) return toast('La contraseña debe tener mínimo 6 caracteres');
+    toast('Creando tu cuenta...');
+    try{
+      const {data,error}=await sb.auth.signUp({email:val('em'),password:val('pw'),options:{data:{nombre:val('nom'),telefono:tel}}});
+      if(error){
+        const m=error.message||'';
+        return toast(/rate limit/i.test(m)?'Se enviaron demasiados correos. Espera una hora o desactiva la confirmación de correo en Supabase.':/already|registered/i.test(m)?'Ese correo ya está registrado. Inicia sesión.':/Database error/i.test(m)?'Ese teléfono ya está registrado con otra cuenta.':'No se pudo registrar: '+m);
+      }
+      if($('#promo')?.checked && data.session) await sb.from('perfiles').update({acepta_promos:true}).eq('id',data.user.id);
+      if(!data.session){
+        const r=await sb.auth.signInWithPassword({email:val('em'),password:val('pw')});
+        if(r.error) toast('Cuenta creada. Ahora inicia sesión con tu correo y contraseña.');
+      }
+    }catch(err){toast('Sin conexión con el servidor: '+err.message)}
+  }
+  if(a==='logout') await sb.auth.signOut();
+  if(a==='pick'){S.sel=+id;S.v='reservar';render()}
+  if(a==='slots') cargarSlots();
+  if(a==='book') reservar(b.dataset.a,b.dataset.b);
+  if(a==='cancel'&&confirm('¿Cancelar esta cita?')) ok(sb.from('citas').update({estado:'cancelada'}).eq('id',id),'Cita cancelada').then(citasView);
+  if(a==='estado'){const u={estado:b.dataset.e}; if(b.dataset.p) u.precio_cobrado=+b.dataset.p; ok(sb.from('citas').update(u).eq('id',id),'Cita actualizada')}
+  if(a==='precio') ok(sb.from('servicios').update({precio_cop:+val('p'+id)}).eq('id',id),'Precio actualizado');
+  if(a==='delsrv'&&confirm('¿Quitar este servicio?')) ok(sb.from('servicios').update({activo:false}).eq('id',id),'Servicio quitado');
+  if(a==='addsrv'){if(!val('ns')||!(+val('np')>0)) return toast('Nombre y precio válidos'); ok(sb.from('servicios').insert({nombre:val('ns'),precio_cop:+val('np')}),'Servicio agregado')}
+});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
+init();
+</script>
+</body>
+</html>
