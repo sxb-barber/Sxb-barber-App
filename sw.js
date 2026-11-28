@@ -1,4 +1,4 @@
-const V = 'sxb-v1';
+const V = 'sxb-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -21,4 +21,19 @@ self.addEventListener('fetch', e => {
       .then(r => { const copia = r.clone(); caches.open(V).then(c => c.put(e.request, copia)); return r; })
       .catch(() => caches.match(e.request).then(m => m || caches.match('index.html')))
   );
+});
+
+// Notificaciones push
+self.addEventListener('push', e => {
+  let d = { title: 'SXB BARBER', body: '' };
+  try { d = e.data.json(); } catch (_) { if (e.data) d.body = e.data.text(); }
+  e.waitUntil(self.registration.showNotification(d.title, {
+    body: d.body, icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l =>
+    l.length ? l[0].focus() : clients.openWindow('./index.html')));
 });
