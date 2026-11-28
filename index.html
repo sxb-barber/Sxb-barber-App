@@ -88,6 +88,9 @@ function inicioView(){
   <a class="btn" href="${esc(n.maps_url)}" target="_blank">Abrir en Maps</a>
   <a class="btn sec" href="https://wa.me/${esc(n.whatsapp)}" target="_blank">WhatsApp</a>
   ${n.instagram?`<p class="mut">Instagram: ${esc(n.instagram)}</p>`:''}</div>
+  <h2>Notificaciones</h2><div class="card"><p class="mut">Recibe confirmaciones y recordatorios de tus citas.</p>
+  <button data-act="push">Activar notificaciones</button><br><br>
+  <label class="mut"><input type="checkbox" style="width:auto" data-act="promo" ${S.p?.acepta_promos?'checked':''}> Quiero recibir recordatorios para volver y promociones</label></div>
   <button class="sec" data-act="logout">Cerrar sesión</button>`;
 }
 function reservarView(){
@@ -161,6 +164,20 @@ async function adminView(){
   <button class="sm" data-act="precio" data-id="${s.id}">Guardar</button> <button class="sm sec" data-act="delsrv" data-id="${s.id}">Quitar</button></span></div>`).join('')}
   <div class="card"><b>Nuevo servicio</b><input id="ns" placeholder="Nombre"><input id="np" type="number" placeholder="Precio COP"><button data-act="addsrv">Agregar</button></div>`;
 }
+const VAPID = 'BKeYv1GuTRcRYxGqKXE4CJGNz3tgCuFD5sG7-kQDcSRDqAmDFtP78orgsPgYZtbPxYPmZm60W8e-HioUv4COgm8';
+const b64u = s => Uint8Array.from(atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+async function activarPush(){
+  if(!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return toast('Este navegador no permite notificaciones. Usa la app instalada en Android.');
+  try{
+    const perm = await Notification.requestPermission();
+    if(perm !== 'granted') return toast('No diste permiso. Actívalo en los ajustes de notificaciones del celular.');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(VAPID)});
+    const j = sub.toJSON();
+    const {error} = await sb.from('suscripciones_push').upsert({usuario_id:S.u.id, endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth},{onConflict:'endpoint'});
+    toast(error ? 'No se pudo activar: '+error.message : 'Notificaciones activadas ✅');
+  }catch(err){ toast('No se pudo activar: '+err.message) }
+}
 async function ok(p,msg){const {error}=await p; if(error) return toast('Error: '+error.message); toast(msg); await cargarPerfil(); render()}
 
 document.addEventListener('click', async e=>{
@@ -188,6 +205,11 @@ document.addEventListener('click', async e=>{
         if(r.error) toast('Cuenta creada. Ahora inicia sesión con tu correo y contraseña.');
       }
     }catch(err){toast('Sin conexión con el servidor: '+err.message)}
+  }
+  if(a==='push') activarPush();
+  if(a==='promo'){
+    const v=b.checked; if(S.p) S.p.acepta_promos=v;
+    sb.from('perfiles').update({acepta_promos:v}).eq('id',S.u.id).then(({error})=>toast(error?'Error: '+error.message:v?'Listo: recibirás recordatorios y promociones':'No recibirás promociones'));
   }
   if(a==='logout') await sb.auth.signOut();
   if(a==='pick'){S.sel=+id;S.v='reservar';render()}
